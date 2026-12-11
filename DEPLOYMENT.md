@@ -1,61 +1,54 @@
 # Deployment Guide – Render Free Tier
 
-## Why Render Free
-- 750 hours/month free
-- 512 MB RAM
-- No credit card required
-- Webhook support (wakes on message)
-- Automatic HTTPS URL
+The code is already on GitHub at:
+`https://github.com/raharjoo91/telegram-rag-agent` (private repo).
 
-## Steps
+Render is used because the free web service supports webhooks, so the bot wakes
+up when a message arrives. No credit card is required for the free plan.
 
-1. **Push code to GitHub**
-   - Create a new repository.
-   - Upload all files from this package (except `.env`).
-   - Make sure `requirements.txt` and `bot.py` are in the root.
+## Option A: One-click Blueprint (recommended)
 
-2. **Create Render Web Service**
-   - Go to [render.com](https://render.com) → New → Web Service.
-   - Connect your GitHub repo.
-   - Settings:
-     - **Name**: telegram-rag-agent (or any)
-     - **Region**: closest to you
-     - **Branch**: main
-     - **Runtime**: Python 3
-     - **Build Command**: `pip install -r requirements.txt`
-     - **Start Command**: `python bot.py`
-     - **Instance Type**: Free
+1. Sign in to [Render](https://dashboard.render.com) with GitHub.
+2. Open **New → Blueprint** and select the `raharjoo91/telegram-rag-agent` repo.
+3. Render reads `render.yaml` and creates the service automatically.
+4. Fill in the secret values when prompted:
+   - `TELEGRAM_TOKEN` — from `@BotFather`
+   - `AI_API_KEY` — your TokenHarbour key (`thk_live_...`)
+   - `ALLOWED_USER_IDS` — your Telegram numeric ID (or leave blank for everyone)
+5. Click **Apply**.
 
-3. **Environment Variables** (in Render dashboard → Environment)
-   Add all variables from your `.env`:
-   - `TELEGRAM_TOKEN`
-   - `AI_API_KEY`
-   - `AI_BASE_URL` (optional)
-   - `AI_MODEL`
-   - `ALLOWED_USER_IDS`
-   - `SYSTEM_PROMPT` (optional override)
+## Option B: Manual Web Service
 
-4. **Switch to Webhook Mode**
-   The included `bot.py` already detects Render and uses webhook when `RENDER_EXTERNAL_URL` is present.
-   No code change needed.
+1. Render → **New → Web Service** → connect `raharjoo91/telegram-rag-agent`.
+2. Settings:
+   - **Runtime**: Python 3
+   - **Build Command**: `pip install -r requirements.txt`
+   - **Start Command**: `python bot.py`
+   - **Instance Type**: Free
+   - **Region**: Singapore (closest to Indonesia)
+3. Environment variables:
+   - `TELEGRAM_TOKEN` — your bot token
+   - `AI_API_KEY` — your TokenHarbour key
+   - `AI_BASE_URL` — `https://tokenharbor.ai/v1`
+   - `AI_MODEL` — `mimo-v2.6-flash:free`
+   - `ALLOWED_USER_IDS` — your Telegram ID (blank = public)
+   - `RAG_DATA_DIR` — `knowledge`
 
-5. **Deploy**
-   - Click Deploy.
-   - Wait for the build to succeed.
-   - Render will give you a URL like `https://telegram-rag-agent.onrender.com`.
+## Webhook
 
-6. **Verify**
-   - Open your bot in Telegram and send `/start`.
-   - Check Render logs for any errors.
-   - If webhook issues: visit  
-     `https://api.telegram.org/bot<YOUR_TOKEN>/getWebhookInfo`
+No code change is needed. `bot.py` detects Render's `RENDER_EXTERNAL_URL` and
+registers the webhook automatically using the bot token as the URL path.
+
+## Verify
+
+- Send `/start` to `@ARRA_AGENT_BOT` in Telegram.
+- Check `https://api.telegram.org/bot<TOKEN>/getWebhookInfo` for webhook status.
+- Check Render logs for errors.
 
 ## Notes
-- Free tier sleeps after 15 minutes of no traffic. First message wakes it (≈ 30–90 seconds).
-- 750 hours is enough for one always-available personal bot.
-- For zero cold starts later, upgrade to a paid instance (~$7/month) or move to a always-on VPS.
 
-## Alternative Hosts
-- **Railway**: good free trial / credits, supports always-on polling.
-- **Oracle Cloud Always Free**: full VM (credit card required).
-- **Cloudflare Workers**: possible with adaptation, better for simple cases.
+- Free instances sleep after ~15 minutes idle; the first message after sleep can
+  take 30–90 seconds to wake the service.
+- `/status` shows the active model, knowledge file count and chunk count.
+- `/reload` re-reads the knowledge folder (owner only when an allowlist is set).
+- Never put `.env` in the repo: it is git-ignored and contains both secrets.

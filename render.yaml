@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: telegram-rag-agent
+    runtime: python
+    region: singapore
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python bot.py
+    envVars:
+      - key: TELEGRAM_TOKEN
+        sync: false
+      - key: AI_API_KEY
+        sync: false
+      - key: AI_BASE_URL
+        value: https://tokenharbor.ai/v1
+      - key: AI_MODEL
+        value: mimo-v2.6-flash:free
+      - key: ALLOWED_USER_IDS
+        sync: false
+      - key: RAG_DATA_DIR
+        value: knowledge
