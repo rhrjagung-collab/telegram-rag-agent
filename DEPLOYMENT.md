@@ -1,6 +1,17 @@
 # Deployment Guide - Vercel Free (Hobby)
 
-The code is on GitHub at:
+## Live deployment (already done)
+
+- App: `https://telegram-rag-agent-vercel.vercel.app/`
+- Health check returns: `{"status":"ok","chunks":2,"files":2,"model":"mimo-v2.6-flash:free"}`
+- Telegram webhook registered on `@ARRA_AGENT_BOT` and verified with `getWebhookInfo`.
+- Vercel project: `rhrj/telegram-rag-agent-vercel` (Hobby / free, no card required).
+- Vercel deploys from its own clone:
+  `https://github.com/rhrjagung-collab/telegram-rag-agent-vercel` (private).
+  Push knowledge changes there to update the live bot; the public repo below is
+  the source template.
+
+Source template repo:
 `https://github.com/rhrjagung-collab/telegram-rag-agent` (public, no secrets in it).
 
 `app.py` is a Flask app that Vercel runs as a serverless function. Vercel's Hobby
