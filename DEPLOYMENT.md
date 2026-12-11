@@ -1,54 +1,70 @@
-# Deployment Guide – Render Free Tier
+# Deployment Guide - Vercel Free (Hobby)
 
-The code is already on GitHub at:
-`https://github.com/raharjoo91/telegram-rag-agent` (private repo).
+The code is on GitHub at:
+`https://github.com/rhrjagung-collab/telegram-rag-agent` (public, no secrets in it).
 
-Render is used because the free web service supports webhooks, so the bot wakes
-up when a message arrives. No credit card is required for the free plan.
+`app.py` is a Flask app that Vercel runs as a serverless function. Vercel's Hobby
+plan is free for personal use and does **not** require a credit card.
 
-## Option A: One-click Blueprint (recommended)
+## 1. Import the repo into Vercel
 
-1. Sign in to [Render](https://dashboard.render.com) with GitHub.
-2. Open **New → Blueprint** and select the `raharjoo91/telegram-rag-agent` repo.
-3. Render reads `render.yaml` and creates the service automatically.
-4. Fill in the secret values when prompted:
+1. Sign in at [vercel.com](https://vercel.com) (GitHub sign-in usually works).
+2. **Add New → Project** → import `rhrjagung-collab/telegram-rag-agent`.
+3. Framework preset: **Other** (Vercel detects `app.py` + Flask).
+4. Add environment variables:
    - `TELEGRAM_TOKEN` — from `@BotFather`
    - `AI_API_KEY` — your TokenHarbour key (`thk_live_...`)
-   - `ALLOWED_USER_IDS` — your Telegram numeric ID (or leave blank for everyone)
-5. Click **Apply**.
-
-## Option B: Manual Web Service
-
-1. Render → **New → Web Service** → connect `raharjoo91/telegram-rag-agent`.
-2. Settings:
-   - **Runtime**: Python 3
-   - **Build Command**: `pip install -r requirements.txt`
-   - **Start Command**: `python bot.py`
-   - **Instance Type**: Free
-   - **Region**: Singapore (closest to Indonesia)
-3. Environment variables:
-   - `TELEGRAM_TOKEN` — your bot token
-   - `AI_API_KEY` — your TokenHarbour key
    - `AI_BASE_URL` — `https://tokenharbor.ai/v1`
    - `AI_MODEL` — `mimo-v2.6-flash:free`
-   - `ALLOWED_USER_IDS` — your Telegram ID (blank = public)
-   - `RAG_DATA_DIR` — `knowledge`
+   - `ALLOWED_USER_IDS` — your Telegram numeric ID (blank = anyone)
+5. Click **Deploy**.
 
-## Webhook
+## 2. Register the Telegram webhook
 
-No code change is needed. `bot.py` detects Render's `RENDER_EXTERNAL_URL` and
-registers the webhook automatically using the bot token as the URL path.
+After deploy, Vercel gives you a URL like `https://telegram-rag-agent.vercel.app`.
+Set the webhook (the token path is the secret):
 
-## Verify
+```powershell
+$url = "https://<your-project>.vercel.app/<TELEGRAM_TOKEN>"
+Invoke-RestMethod "https://api.telegram.org/bot<TELEGRAM_TOKEN>/setWebhook?url=$url"
+```
 
-- Send `/start` to `@ARRA_AGENT_BOT` in Telegram.
-- Check `https://api.telegram.org/bot<TOKEN>/getWebhookInfo` for webhook status.
-- Check Render logs for errors.
+Verify with:
+
+```powershell
+Invoke-RestMethod "https://api.telegram.org/bot<TELEGRAM_TOKEN>/getWebhookInfo"
+```
+
+## 3. Verify
+
+- Open `https://<your-project>.vercel.app/` — should return JSON with
+  `status: ok`, model and knowledge chunk count.
+- Message `@ARRA_AGENT_BOT` on Telegram with `/start`, then a question.
+- Check **Deployments → Functions → Logs** in Vercel for errors.
+
+## Updating knowledge
+
+Add/replace files in `knowledge/` and push to GitHub (or edit via GitHub UI).
+Vercel auto-redeploys. You can also send `/reload` to the running local bot.
+
+## Alternative: local polling
+
+`bot.py` runs as a normal long-running process using polling:
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python bot.py
+```
+
+It reads `.env` (which is git-ignored). No webhook or hosting needed while your
+computer is on.
 
 ## Notes
 
-- Free instances sleep after ~15 minutes idle; the first message after sleep can
-  take 30–90 seconds to wake the service.
-- `/status` shows the active model, knowledge file count and chunk count.
-- `/reload` re-reads the knowledge folder (owner only when an allowlist is set).
-- Never put `.env` in the repo: it is git-ignored and contains both secrets.
+- Serverless functions are stateless. Conversation memory is best-effort and
+  lasts only while the function instance stays warm; RAG context is retrieved
+  fresh for every message.
+- `vercel.json` sets a 60-second max duration for the function.
+- Never commit `.env` — it contains both secrets.
