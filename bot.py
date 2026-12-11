@@ -4,9 +4,11 @@ Uses TokenHarbour (OpenAI-compatible) + local RAG retrieval.
 Supports local polling and Render webhook hosting.
 """
 
+import io
 import os
 import logging
 from datetime import date, datetime, timezone
+from pathlib import Path
 from typing import Dict, List
 
 from dotenv import load_dotenv
@@ -20,6 +22,7 @@ from telegram.ext import (
 )
 from openai import OpenAI  # works with any OpenAI-compatible endpoint
 
+import docgen
 import rag
 from rag import retrieve_context
 
@@ -127,6 +130,13 @@ def call_ai(messages: List[Dict]) -> str:
     return response.choices[0].message.content or "No response generated."
 
 
+def generate_revision(instruction: str, document_text: str) -> str:
+    """Draft a revised institutional document using uploaded text + RAG evidence."""
+    rag_context = retrieve_context(instruction + "\n" + document_text[:3000], top_k=6)
+    messages = docgen.build_generation_messages(instruction, document_text, rag_context)
+    return call_ai(messages)
+
+
 def split_message(text: str, limit: int = 4096) -> List[str]:
     return [text[i : i + limit] for i in range(0, len(text), limit)]
 
@@ -142,7 +152,7 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.message.reply_text(
         "Hello! I am your RAG-powered AI agent.\n"
         "Ask me anything about your knowledge base.\n"
-        "Commands: /new (reset conversation), /status, /reload, /help"
+        "Commands: /new (reset conversation), /status, /reload, /upload, /help"
     )
 
 
@@ -160,6 +170,7 @@ async def help_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "/new – clear conversation history\n"
         "/status – model and knowledge-base status\n"
         "/reload – re-read knowledge files (owner only)\n"
+        "/upload – send a file + instruction to generate a revised .docx\n"
         "/help – this message\n\n"
         "Just send any question and I will answer using your knowledge + AI."
     )
@@ -185,6 +196,66 @@ async def reload_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         return
     count = rag.reload_index()
     await update.message.reply_text(f"Knowledge base reloaded: {count} chunks.")
+
+
+async def upload_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not is_allowed(update.effective_user.id):
+        return
+    await update.message.reply_text(
+        "Kirim dokumen (PDF, DOCX, TXT, atau MD) dengan caption berisi permintaan, misalnya:\n"
+        "• 'Perbaiki menjadi notulen rapat formal (MoM)'\n"
+        "• 'Buat kesimpulan rapat yang netral dan berbasis bukti'\n"
+        "• 'Tulis ulang sebagai executive summary'\n\n"
+        "Tanpa caption, saya akan memperbaiki dokumen menjadi ringkasan rapat formal."
+    )
+
+
+async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    user = update.effective_user
+    if not is_allowed(user.id):
+        await update.message.reply_text("Unauthorized.")
+        return
+    if not check_daily_limit(context):
+        await update.message.reply_text("Daily limit reached. Try again tomorrow.")
+        return
+
+    doc = update.message.document
+    filename = doc.file_name or "dokumen"
+    suffix = Path(filename).suffix.lower()
+    if suffix not in docgen.SUPPORTED_UPLOADS:
+        await update.message.reply_text(
+            "Format tidak didukung. Kirim PDF, DOCX, TXT, MD, atau HTML."
+        )
+        return
+
+    await update.effective_chat.send_action("typing")
+    try:
+        file = await doc.get_file()
+        data = bytes(await file.download_as_bytearray())
+        document_text = docgen.extract_text(filename, data)
+        if not document_text.strip():
+            await update.message.reply_text(
+                "Teks tidak dapat diekstrak (mungkin PDF scan). Kirim versi OCR atau .txt/.docx."
+            )
+            return
+
+        instruction = (update.message.caption or "").strip() or docgen.DEFAULT_INSTRUCTION
+        revised = generate_revision(instruction, document_text)
+        docx_bytes = docgen.build_docx("Dokumen Hasil Revisi", revised)
+        out_name = docgen.safe_filename(instruction)
+
+        for chunk in split_message(revised, 3500):
+            await update.message.reply_text(chunk)
+        await update.message.reply_document(
+            document=io.BytesIO(docx_bytes),
+            filename=out_name,
+            caption="Dokumen hasil revisi (docx). Periksa kembali sebelum dipakai resmi.",
+        )
+    except Exception:
+        logger.exception("Error handling uploaded document from user %s", user.id)
+        await update.message.reply_text(
+            "Gagal memproses dokumen. Pastikan format didukung dan coba lagi."
+        )
 
 
 async def handle_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -241,6 +312,8 @@ def main() -> None:
     application.add_handler(CommandHandler("help", help_cmd))
     application.add_handler(CommandHandler("status", status_cmd))
     application.add_handler(CommandHandler("reload", reload_cmd))
+    application.add_handler(CommandHandler("upload", upload_cmd))
+    application.add_handler(MessageHandler(filters.Document.ALL, handle_document))
     application.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_message))
     application.add_error_handler(error_handler)
 

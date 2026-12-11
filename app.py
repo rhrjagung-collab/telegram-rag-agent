@@ -18,6 +18,7 @@ from datetime import date
 from dotenv import load_dotenv
 from flask import Flask, jsonify, request
 
+import docgen
 import rag
 from rag import retrieve_context
 
@@ -75,6 +76,39 @@ def send_message(chat_id: int, text: str) -> None:
         _post_json(url, {"chat_id": chat_id, "text": chunk})
 
 
+def download_telegram_file(file_id: str) -> bytes:
+    info = _post_json(
+        f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/getFile", {"file_id": file_id}
+    )
+    file_path = info["result"]["file_path"]
+    url = f"https://api.telegram.org/file/bot{TELEGRAM_TOKEN}/{file_path}"
+    with urllib.request.urlopen(url, timeout=50) as resp:
+        return resp.read()
+
+
+def send_document(chat_id: int, filename: str, data: bytes, caption: str = "") -> None:
+    boundary = "----TelegramAgentBoundary"
+    body = (
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"chat_id\"\r\n\r\n{chat_id}\r\n"
+    ).encode()
+    if caption:
+        body += (
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"caption\"\r\n\r\n{caption}\r\n"
+        ).encode()
+    body += (
+        f"--{boundary}\r\nContent-Disposition: form-data; name=\"document\"; "
+        f'filename="{filename}"\r\nContent-Type: application/octet-stream\r\n\r\n'
+    ).encode()
+    body += data + b"\r\n" + f"--{boundary}--\r\n".encode()
+    req = urllib.request.Request(
+        f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendDocument",
+        data=body,
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
+    )
+    with urllib.request.urlopen(req, timeout=50) as resp:
+        resp.read()
+
+
 def call_ai(messages: list[dict]) -> str:
     result = _post_json(
         f"{AI_BASE_URL}/chat/completions",
@@ -104,6 +138,11 @@ def check_limit(user_id: int) -> bool:
         return False
     _COUNTS[key] = count + 1
     return True
+
+
+def generate_revision(instruction: str, document_text: str) -> str:
+    context = retrieve_context(instruction + "\n" + document_text[:3000], top_k=6)
+    return call_ai(docgen.build_generation_messages(instruction, document_text, context))
 
 
 def answer(chat_id: int, text: str) -> str:
@@ -148,6 +187,36 @@ def webhook(secret: str):
         send_message(chat_id, "You are not authorized to use this bot.")
         return jsonify({"ok": True})
 
+    uploaded = message.get("document")
+    if uploaded:
+        if not check_limit(user_id):
+            send_message(chat_id, "Daily limit reached. Try again tomorrow.")
+            return jsonify({"ok": True})
+        filename = uploaded.get("file_name") or "dokumen"
+        suffix = os.path.splitext(filename)[1].lower()
+        if suffix not in docgen.SUPPORTED_UPLOADS:
+            send_message(chat_id, "Format tidak didukung. Kirim PDF, DOCX, TXT, MD, atau HTML.")
+            return jsonify({"ok": True})
+        try:
+            data = download_telegram_file(uploaded["file_id"])
+            document_text = docgen.extract_text(filename, data)
+            if not document_text.strip():
+                send_message(chat_id, "Teks tidak dapat diekstrak (mungkin PDF scan). Kirim versi OCR atau .txt/.docx.")
+                return jsonify({"ok": True})
+            instruction = (message.get("caption") or "").strip() or docgen.DEFAULT_INSTRUCTION
+            revised = generate_revision(instruction, document_text)
+            for chunk in [revised[i : i + 3500] for i in range(0, len(revised), 3500)]:
+                send_message(chat_id, chunk)
+            send_document(
+                chat_id,
+                docgen.safe_filename(instruction),
+                docgen.build_docx("Dokumen Hasil Revisi", revised),
+                "Dokumen hasil revisi (docx). Periksa kembali sebelum dipakai resmi.",
+            )
+        except Exception:
+            send_message(chat_id, "Gagal memproses dokumen. Pastikan format didukung dan coba lagi.")
+        return jsonify({"ok": True})
+
     if not text:
         return jsonify({"ok": True})
 
@@ -159,7 +228,7 @@ def webhook(secret: str):
                 chat_id,
                 "Hello! I am your RAG-powered AI agent.\n"
                 "Ask me anything about your knowledge base.\n"
-                "Commands: /new, /status, /reload, /help",
+                "Commands: /new, /status, /reload, /upload, /help",
             )
         elif cmd == "/new":
             _HISTORY.pop(chat_id, None)
@@ -172,6 +241,7 @@ def webhook(secret: str):
                 "/new - clear conversation history\n"
                 "/status - model and knowledge status\n"
                 "/reload - re-read knowledge files (owner only)\n"
+                "/upload - send a file + instruction to generate a revised .docx\n"
                 "/help - this message\n\n"
                 "Just send any question and I will answer using your knowledge + AI.",
             )
@@ -181,6 +251,15 @@ def webhook(secret: str):
                 chat_id,
                 f"Model: {AI_MODEL}\nProvider: {AI_BASE_URL}\n"
                 f"Knowledge files: {info['files']}\nKnowledge chunks: {info['chunks']}",
+            )
+        elif cmd == "/upload":
+            send_message(
+                chat_id,
+                "Kirim dokumen (PDF, DOCX, TXT, atau MD) dengan caption berisi permintaan, misalnya:\n"
+                "• 'Perbaiki menjadi notulen rapat formal (MoM)'\n"
+                "• 'Buat kesimpulan rapat yang netral dan berbasis bukti'\n"
+                "• 'Tulis ulang sebagai executive summary'\n\n"
+                "Tanpa caption, saya akan memperbaiki dokumen menjadi ringkasan rapat formal.",
             )
         elif cmd == "/reload":
             if is_owner(user_id):

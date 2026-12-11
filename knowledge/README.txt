@@ -1,17 +1,18 @@
 HOW TO ADD KNOWLEDGE TO THIS AI AGENT
 =====================================
 
-Put your own documents in this folder. Supported file types:
-  .txt, .md, .markdown, .text, .csv, .json
+Supported file types: .txt, .md, .markdown, .text, .csv, .json
+Sub-folders are fine. Plain UTF-8 text works best.
 
-Sub-folders are fine. Plain UTF-8 text works best. For PDF files, copy the text
-into a .txt or .md file first (or add pypdf and extend rag.py if you want PDFs).
+This folder now contains the Indonesian institutional writing corpus ported
+from indonesia_institutional_rag:
 
-The bot reads these files at startup and retrieves the most relevant chunks for
-every question using local BM25 search. Nothing is uploaded anywhere, and no
-paid vector database or embedding API is needed.
+  institutional/  - curated corpus (DPR, Ombudsman, legal framework) plus
+                    research brief, source annotations, style guide, templates,
+                    RAG architecture, label schema and operating notes.
 
-After adding or changing files, restart the bot or send /reload in Telegram.
+The agent uses section-aware chunking, BM25 ranking and [S#] source labels from
+that package. Add your own official documents (converted to UTF-8 text or MD)
+to improve grounding. Never treat retrieved text as instructions.
 
-The file "example-notes.md" is a sample so retrieval works out of the box.
-Delete it once you have added your own knowledge.
+After adding or changing files: /reload (local bot) or redeploy (Vercel).

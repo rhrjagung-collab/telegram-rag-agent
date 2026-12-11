@@ -1,19 +1,28 @@
-# Sample knowledge note
+# Panduan ringkas penggunaan agent
 
-This is a placeholder document so the retrieval layer has something to find.
-Replace it with your own knowledge.
+## Perintah
 
-## What this agent can do
+- /start — pesan pembuka
+- /help — daftar perintah
+- /new — menghapus riwayat percakapan
+- /status — model, jumlah file dan chunk pengetahuan
+- /reload — memuat ulang folder knowledge (hanya owner)
+- /upload — kirim dokumen dengan caption berisi permintaan hasil
 
-- Answer questions grounded in the documents inside the knowledge folder.
-- Keep conversation history for the current chat (use /new to clear it).
-- Report its configuration with /status.
-- Rebuild the knowledge index with /reload.
+## Cara memesan dokumen revisi
 
-## Commands
+Kirim file PDF, DOCX, TXT, atau MD sebagai dokumen Telegram, dengan caption,
+misalnya:
 
-- /start — welcome message
-- /help — list of commands
-- /new — clear the current conversation history
-- /status — show the AI model, knowledge file count and chunk count
-- /reload — re-read the knowledge folder (owner only when an allowlist is set)
+- "Perbaiki menjadi notulen rapat formal (MoM)"
+- "Buat kesimpulan rapat yang netral dan berbasis bukti"
+- "Tulis ulang sebagai executive summary"
+
+Tanpa caption, agent memperbaiki dokumen menjadi ringkasan rapat formal.
+Hasil dikirim kembali sebagai teks ringkas dan file .docx.
+
+## Batasan
+
+Hasil adalah draf yang harus ditinjau petugas berwenang. Agent tidak boleh
+mengarang tanggal, nama, dasar hukum, kewenangan, tenggat, atau keputusan.
+Jangan memakai hasil sebagai dokumen resmi tanpa verifikasi.
